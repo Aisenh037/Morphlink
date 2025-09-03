@@ -2,6 +2,7 @@ import os
 import tkinter as tk
 from tkinter import ttk, scrolledtext
 import time
+import requests # Import the requests library to make API calls
 from pymongo import MongoClient
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
@@ -9,7 +10,7 @@ from datetime import datetime, timedelta
 class AutopilotApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("Morphlink Autopilot Brain (v2.0)")
+        self.root.title("Morphlink Autopilot Brain (v3.0)")
         self.root.geometry("600x500")
         self.root.configure(bg='#2c3e50')
 
@@ -26,9 +27,8 @@ class AutopilotApp:
         main_frame = ttk.Frame(root, padding="20")
         main_frame.pack(fill=tk.BOTH, expand=True)
         ttk.Label(main_frame, text="🧠 Autopilot Brain", style="Header.TLabel").pack()
-        ttk.Label(main_frame, text="Intelligent State Machine Controller", style="SubHeader.TLabel").pack(pady=(0, 20))
+        ttk.Label(main_frame, text="Real Architecture Controller", style="SubHeader.TLabel").pack(pady=(0, 20))
 
-        # --- UI State Variables ---
         self.current_status_text = tk.StringVar(value="INITIALIZING")
         self.status_label = ttk.Label(main_frame, textvariable=self.current_status_text, style="Status.TLabel")
         self.status_label.pack(fill='x', pady=10)
@@ -44,11 +44,11 @@ class AutopilotApp:
         self.log_area.pack(expand=True, fill="both")
         self.log_area.configure(state='disabled')
         
-        # --- Backend and State Machine ---
         self.analytics_collection = None
-        self.state = "INITIALIZING" 
+        self.system_state_collection = None
+        self.state = "INITIALIZING"
         self.state_timer_start = 0
-        self.config = {"threshold": 20, "duration": 120}
+        self.config = {"threshold": 20, "duration": 120, "monolith_api": "http://localhost:5000"}
         
         self.connect_and_start_loop()
 
@@ -62,13 +62,8 @@ class AutopilotApp:
 
     def update_ui(self):
         self.current_status_text.set(self.state)
-        color_map = {
-            "MONITORING": "#27ae60", "ESCALATING": "#f1c40f",
-            "SCALED_OUT": "#e67e22", "DEESCALATING": "#3498db",
-            "INITIALIZING": "#7f8c8d"
-        }
+        color_map = { "MONITORING": "#27ae60", "ESCALATING": "#f1c40f", "SCALED_OUT": "#e67e22", "DEESCALATING": "#3498db", "INITIALIZING": "#7f8c8d" }
         self.status_label.configure(background=color_map.get(self.state, "#c0392b"), foreground="white")
-        
         if self.state in ["ESCALATING", "DEESCALATING"]:
             elapsed = int(time.time() - self.state_timer_start)
             remaining = self.config["duration"] - elapsed
@@ -83,55 +78,67 @@ class AutopilotApp:
             load_dotenv(dotenv_path=dotenv_path)
             mongo_uri = os.getenv("DB_URL")
             if not mongo_uri: self.log_message("DB_URL not found", "ERROR"); return
-
             client = MongoClient(mongo_uri, serverSelectionTimeoutMS=5000)
             db = client.get_default_database()
             self.analytics_collection = db.analytics
+            self.system_state_collection = db.systemstates
             self.log_message("Brain connected to MongoDB.")
             self.state = "MONITORING"
             self.decision_loop()
         except Exception as e:
             self.log_message(f"DB connection failed: {e}", "ERROR")
 
+    def set_architecture(self, new_architecture_command):
+        """Sends a command to the monolith's internal API and updates the DB switch."""
+        try:
+            # Send the command to the monolith to spawn or kill the process
+            requests.post(
+                f"{self.config['monolith_api']}/api/internal/set-architecture",
+                json={'state': new_architecture_command} # Commands are "SCALE_OUT" or "MERGE"
+            )
+            
+            # Update the central control switch for the proxy
+            new_db_state = "MICROSERVICE" if new_architecture_command == "SCALE_OUT" else "MONOLITH"
+            self.system_state_collection.update_one(
+                {'singleton': 'morphlink_global_state'},
+                {'$set': {'activeArchitecture': new_db_state}},
+                upsert=True
+            )
+            self.log_message(f"Command '{new_architecture_command}' sent successfully.", "CONTROL")
+        except Exception as e:
+            self.log_message(f"Failed to send command to Monolith: {e}", "ERROR")
+
     def decision_loop(self):
-        # *** THE FIX IS HERE ***
-        # Instead of 'if not self.analytics_collection:', we use 'is None'.
         if self.analytics_collection is None:
             self.log_message("DB connection lost. Retrying...", "ERROR")
             self.root.after(10000, self.connect_and_start_loop)
             return
 
-        one_min_ago = datetime.utcnow() - timedelta(minutes=1)
-        clicks = self.analytics_collection.count_documents({'timestamp': {'$gte': one_min_ago}})
+        clicks = self.analytics_collection.count_documents({'timestamp': {'$gte': datetime.utcnow() - timedelta(minutes=1)}})
         self.current_traffic_text.set(f"{clicks} clicks/min")
         is_high_traffic = clicks > self.config["threshold"]
         
-        # --- State Machine Logic (no changes needed here) ---
-        if self.state == "MONITORING":
-            if is_high_traffic:
-                self.log_message(f"High traffic detected ({clicks}). Entering ESCALATING state.")
-                self.state = "ESCALATING"
-                self.state_timer_start = time.time()
+        if self.state == "MONITORING" and is_high_traffic:
+            self.log_message(f"High traffic detected ({clicks}). Entering ESCALATING state.")
+            self.state = "ESCALATING"; self.state_timer_start = time.time()
         elif self.state == "ESCALATING":
             if not is_high_traffic:
                 self.log_message(f"Traffic spike was brief ({clicks}). Returning to MONITORING.")
                 self.state = "MONITORING"
             elif (time.time() - self.state_timer_start) >= self.config["duration"]:
-                self.log_message(f"High traffic sustained for {self.config['duration']}s. Scaling out!", "ACTION")
-                self.log_message("(SIMULATING) Deploying Redirector as Microservice.", "ACTION")
+                self.log_message(f"Sustained high traffic. Scaling out!", "ACTION")
+                self.set_architecture("SCALE_OUT")
                 self.state = "SCALED_OUT"
-        elif self.state == "SCALED_OUT":
-            if not is_high_traffic:
-                self.log_message(f"Traffic subsided ({clicks}). Entering DEESCALATING (cooldown).")
-                self.state = "DEESCALATING"
-                self.state_timer_start = time.time()
+        elif self.state == "SCALED_OUT" and not is_high_traffic:
+            self.log_message(f"Traffic subsided ({clicks}). Entering DEESCALATING (cooldown).")
+            self.state = "DEESCALATING"; self.state_timer_start = time.time()
         elif self.state == "DEESCALATING":
             if is_high_traffic:
-                self.log_message(f"Traffic spiked during cooldown ({clicks})! Aborting merge.", "ACTION")
+                self.log_message(f"Traffic spiked during cooldown! Aborting merge.", "ACTION")
                 self.state = "SCALED_OUT"
             elif (time.time() - self.state_timer_start) >= self.config["duration"]:
-                self.log_message(f"Sustained low traffic for {self.config['duration']}s. Merging back.", "ACTION")
-                self.log_message("(SIMULATING) Merging Redirector back into Monolith.", "ACTION")
+                self.log_message(f"Sustained low traffic. Merging back.", "ACTION")
+                self.set_architecture("MERGE")
                 self.state = "MONITORING"
         
         self.update_ui()

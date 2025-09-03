@@ -6,14 +6,18 @@ import LinkTable from '../components/LinkTable';
 
 const Dashboard = () => {
     const [links, setLinks] = useState([]);
+    const [isLoading, setIsLoading] = useState(true);
     const { user } = useContext(AuthContext);
 
     const fetchLinks = async () => {
+        setIsLoading(true);
         try {
             const res = await api.get('/links');
             setLinks(res.data);
         } catch (err) {
             console.error('Error fetching links', err);
+        } finally {
+            setIsLoading(false);
         }
     };
 
@@ -23,11 +27,13 @@ const Dashboard = () => {
 
     return (
         <div>
-            <h2>Welcome, {user?.name}</h2>
+            <div className="dashboard-header">
+                <h2>Welcome, {user?.name || user?.email}</h2>
+                <p>Manage your links or create a new one below.</p>
+            </div>
             <CreateLinkForm onLinkCreated={fetchLinks} />
-            <LinkTable links={links} />
+            {isLoading ? <p className="centered-message">Loading links...</p> : <LinkTable links={links} />}
         </div>
     );
 };
-
 export default Dashboard;

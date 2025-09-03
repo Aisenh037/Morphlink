@@ -1,9 +1,12 @@
 import React, { useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
+import { ThemeContext } from '../context/ThemeContext';
+import { FaSun, FaMoon, FaSignOutAlt } from 'react-icons/fa';
 
 const Navbar = () => {
-    const { user, logout } = useContext(AuthContext);
+    const { isAuthenticated, user, logout } = useContext(AuthContext);
+    const { theme, toggleTheme } = useContext(ThemeContext);
     const navigate = useNavigate();
 
     const onLogout = () => {
@@ -12,22 +15,29 @@ const Navbar = () => {
     };
 
     return (
-        <nav className="navbar">
-            <h1>Morphlink</h1>
-            <ul>
-                {user ? (
+        <header className="navbar">
+            <Link to={isAuthenticated ? "/dashboard" : "/login"} className="navbar-brand">
+                Morphlink
+            </Link>
+            <div className="navbar-links">
+                {isAuthenticated ? (
                     <>
-                        <li><Link to="/dashboard">Dashboard</Link></li>
-                        <li><a onClick={onLogout} href="#!">Logout</a></li>
+                        <span>{user?.email}</span>
+                        <button onClick={onLogout} className="logout-button" title="Logout">
+                            <FaSignOutAlt />
+                        </button>
                     </>
                 ) : (
                     <>
-                        <li><Link to="/register">Register</Link></li>
-                        <li><Link to="/login">Login</Link></li>
+                        <Link to="/login">Login</Link>
+                        <Link to="/register">Register</Link>
                     </>
                 )}
-            </ul>
-        </nav>
+                <button onClick={toggleTheme} className="theme-toggle" title="Toggle theme">
+                    {theme === 'light' ? <FaMoon /> : <FaSun />}
+                </button>
+            </div>
+        </header>
     );
 };
 
