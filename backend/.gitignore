@@ -1,7 +1,12 @@
-/node_modules
-/.env
-/.gitignore
-/.venv
+# Dependencies
+node_modules/
+.venv/
 
-/dist
-.DS_Store   
+# Build artifacts
+dist/
+
+# Environment variables
+.env
+
+# macOS specific
+.DS_Store
