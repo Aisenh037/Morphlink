@@ -1,41 +1,47 @@
-// This is a lightweight script designed to be spawned by the main monolith.
+// This is an example child process. Adapt it to your actual file.
 const express = require('express');
-const mongoose = require('mongoose');
-const cors = require('cors');
-const axios = require('axios');
-require('dotenv').config({ path: './.env' }); // It runs from the context of 'backend'
-
-const { URLModel } = require('./shared/models/url.model');
+const http = require('http');
+const connect = require('./shared/config/db'); 
+const redirectorRoutes = require('./modules/redirector/redirector.routes');
 
 const app = express();
-app.use(cors());
+const server = http.createServer(app);
 
-const MONOLITH_URI = process.env.BASEURI;
+// --- NEW --- Graceful Shutdown Logic
+process.on('message', (message) => {
+    if (message.type === 'SHUTDOWN') {
+        console.log('[Redirector-Child] Received shutdown signal. Closing server.');
+        // Notify parent that we got the message
+        process.send({ status: 'SHUTDOWN_ACK' }); 
 
-const redirectHandler = async (req, res) => {
+        server.close(() => {
+            console.log('[Redirector-Child] Server closed. Exiting process.');
+            process.exit(0); // Exit cleanly
+        });
+
+        // If the server hasn't closed in 4 seconds, force exit
+        setTimeout(() => {
+            console.error('[Redirector-Child] Could not close connections in time, forcing exit.');
+            process.exit(1);
+        }, 4000);
+    }
+});
+
+app.use('/', redirectorRoutes);
+
+const PORT = process.env.REDIRECTOR_PORT || 5001;
+
+const start = async () => {
     try {
-        const url = await URLModel.findOne({ urlCode: req.params.code });
-        if (url) {
-            axios.post(`${MONOLITH_URI}/api/analytics/track`, {
-                urlCode: req.params.code,
-                userAgent: req.get('User-Agent'),
-                ipAddress: req.ip
-            }).catch(err => console.error("Child Process: Async track failed:", err.message));
-            return res.redirect(url.longUrl);
-        }
-        return res.status(404).send('URL not found');
-    } catch (err) {
-        return res.status(500).send('Microservice Server Error');
+        await connect();
+        console.log('[Redirector-Child] DB Connected.');
+        server.listen(PORT, () => {
+            console.log(`🚀 Redirector Microservice running on http://localhost:${PORT}`);
+        });
+    } catch (error) {
+        console.error('❌ Failed to start Redirector Microservice:', error);
+        process.exit(1);
     }
 };
 
-app.get('/:code', redirectHandler);
-
-const PORT = 5001;
-mongoose.connect(process.env.DB_URL).then(() => {
-    console.log('[Child Process] Redirector Microservice connected to DB.');
-    app.listen(PORT, () => console.log(`[Child Process] 🚀 Redirector Microservice spawned and listening on port ${PORT}`));
-}).catch(err => {
-    console.error("[Child Process] DB Connection Error:", err)
-    process.exit(1);
-});
+start();

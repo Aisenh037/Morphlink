@@ -47,3 +47,9 @@
     color: #e74c3c; /* Red */
     font-weight: bold;
 }
+
+.health-metric {
+    font-size: 2.5rem;
+    font-weight: bold;
+    color: var(--text-primary);
+}

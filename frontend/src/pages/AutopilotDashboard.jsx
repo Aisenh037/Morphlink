@@ -1,34 +1,48 @@
+// client/src/pages/AutopilotDashboard.jsx
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom'; // <-- import hook
+import { useNavigate } from 'react-router-dom';
 import './AutopilotDashboard.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+// --- MODIFIED --- Use WebSocket URL
+const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:5000';
 
 const AutopilotDashboard = () => {
     const [status, setStatus] = useState(null);
     const [error, setError] = useState(null);
-    const navigate = useNavigate(); // <-- hook for navigation
+    const navigate = useNavigate();
 
+    // --- NEW: WebSocket Logic ---
     useEffect(() => {
-        const fetchData = async () => {
-            try {
-                const response = await fetch(`${API_BASE_URL}/api/status`);
-                if (!response.ok) throw new Error('Network response was not ok');
-                const data = await response.json();
-                setStatus(data);
-                setError(null);
-            } catch (err) {
-                console.error("Failed to fetch autopilot data:", err);
-                setError("Could not connect to Mothership Brain. Is the backend running?");
-            }
+        const socket = new WebSocket(WS_URL);
+
+        socket.onopen = () => {
+            console.log('WebSocket connection established.');
+            setError(null);
         };
 
-        fetchData();
-        const intervalId = setInterval(fetchData, 5000);
-        return () => clearInterval(intervalId);
-    }, []);
+        // Listen for messages from the server
+        socket.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            setStatus(data);
+        };
+
+        socket.onerror = () => {
+            console.error("WebSocket connection error.");
+            setError("Could not connect to Mothership Brain. Is the backend running?");
+        };
+
+        socket.onclose = () => {
+            console.log('WebSocket connection closed.');
+        };
+
+        // Cleanup function: close the socket when the component unmounts
+        return () => {
+            socket.close();
+        };
+    }, []); // Empty dependency array ensures this runs only once on mount
 
     const getStateClassName = (state) => {
+        // ... (this function remains the same)
         switch (state) {
             case 'MONITORING': return 'monitoring';
             case 'ESCALATING': return 'escalating';
@@ -53,6 +67,7 @@ const AutopilotDashboard = () => {
                 <p>Live metrics and state for the auto-scaling controller.</p>
             </div>
 
+            {/* --- MODIFIED: The grid now includes CPU and Memory --- */}
             <div className="autopilot-grid">
                 <div className="stat-card">
                     <h3>Current State</h3>
@@ -66,13 +81,25 @@ const AutopilotDashboard = () => {
                         {status.current_traffic} <span>clicks/min</span>
                     </p>
                 </div>
+                
+                {/* --- NEW: CPU Usage Card --- */}
+                <div className="stat-card">
+                    <h3>CPU Usage</h3>
+                    <p className="health-metric">{status.cpuUsage || 'N/A'}</p>
+                </div>
+
+                {/* --- NEW: Memory Usage Card --- */}
+                <div className="stat-card">
+                    <h3>Memory Usage</h3>
+                    <p className="health-metric">{status.memoryUsage || 'N/A'}</p>
+                </div>
+
                 <div className="stat-card">
                     <h3>Last Checked</h3>
                     <p>{status.last_check ? new Date(status.last_check).toLocaleTimeString() : 'N/A'}</p>
                 </div>
             </div>
 
-            {/* Back button */}
             <div className="back-button-container">
                 <button 
                     className="back-button"

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Morphlink Autopilot Monitor</title>
+    <style>
+        :root {
+            --bg-color: #1a1d23; --surface-color: #242830; --primary-color: #00aaff;
+            --text-primary: #f0f0f0; --text-secondary: #a0a0a0; --border-radius: 8px;
+            --green: #2ecc71; --yellow: #f1c40f; --orange: #e67e22; --blue: #3498db; --grey: #95a5a6;
+        }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: var(--bg-color); color: var(--text-primary); margin: 0; padding: 2rem; display: flex; flex-direction: column; align-items: center; }
+        .container { width: 100%; max-width: 1200px; }
+        h1 { color: var(--primary-color); text-align: center; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; margin-top: 2rem; }
+        .card { background: var(--surface-color); padding: 1.5rem; border-radius: var(--border-radius); box-shadow: 0 4px 15px rgba(0,0,0,0.2); }
+        .card h3 { margin-top: 0; color: var(--text-secondary); text-transform: uppercase; font-size: 0.9rem; letter-spacing: 1px; }
+        .metric { font-size: 2.5rem; font-weight: 600; color: var(--text-primary); }
+        .metric span { font-size: 1rem; font-weight: 400; color: var(--text-secondary); margin-left: 0.5rem; }
+        .state-badge { display: inline-block; padding: 0.6rem 1.2rem; border-radius: 50px; font-weight: bold; color: white; text-transform: uppercase; font-size: 1.1rem; transition: background-color 0.5s ease; }
+        .state-badge.monitoring { background-color: var(--blue); } .state-badge.escalating { background-color: var(--yellow); }
+        .state-badge.scaled-out { background-color: var(--green); } .state-badge.deescalating { background-color: var(--orange); }
+        .state-badge.initializing { background-color: var(--grey); }
+        .architecture-viz { text-align: center; }
+        .arch-diagram { font-family: monospace; font-size: 1.2rem; line-height: 1.6; padding: 1rem; background-color: rgba(0,0,0,0.2); border-radius: var(--border-radius); margin-top: 1rem; }
+        .error { color: #e74c3c; font-weight: bold; text-align: center; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 Morphlink Autopilot Monitor</h1>
+        <div id="error-message" class="error" style="display: none;"></div>
+        <div class="grid" id="dashboard-grid">
+            </div>
+    </div>
+
+    <script>
+        const grid = document.getElementById('dashboard-grid');
+        const errorEl = document.getElementById('error-message');
+        
+        function render(state) {
+            const stateClass = state.state.toLowerCase().replace('_', '-');
+            const archDiagram = state.state === 'SCALED_OUT' 
+                ? `[ Mothership ] <---> [ Redirector Microservice ]` 
+                : `[   Mothership (Monolith with Redirector)   ]`;
+
+            grid.innerHTML = `
+                <div class="card">
+                    <h3>System State</h3>
+                    <p class="state-badge ${stateClass}">${state.state.replace('_', ' ')}</p>
+                </div>
+                <div class="card">
+                    <h3>Total Traffic</h3>
+                    <p class="metric">${state.current_traffic}<span>clicks/min</span></p>
+                </div>
+                <div class="card">
+                    <h3>Hottest Link</h3>
+                    <p class="metric" title="/${state.hottestLink.urlCode}">${state.hottestLink.clicks}<span>clicks/min</span></p>
+                </div>
+                 <div class="card">
+                    <h3>CPU Usage</h3>
+                    <p class="metric">${state.cpuUsage}</p>
+                </div>
+                <div class="card">
+                    <h3>Memory Usage</h3>
+                    <p class="metric">${state.memoryUsage}</p>
+                </div>
+                <div class="card architecture-viz">
+                    <h3>Current Architecture</h3>
+                    <div class="arch-diagram">${archDiagram}</div>
+                </div>
+            `;
+        }
+
+        function connect() {
+            const socket = new WebSocket('ws://localhost:5000');
+
+            socket.onopen = () => {
+                console.log('Connected');
+                errorEl.style.display = 'none';
+            };
+
+            socket.onmessage = (event) => {
+                const state = JSON.parse(event.data);
+                render(state);
+            };
+
+            socket.onclose = () => {
+                console.log('Disconnected. Retrying in 3s...');
+                errorEl.textContent = 'Connection lost. Retrying...';
+                errorEl.style.display = 'block';
+                setTimeout(connect, 3000);
+            };
+
+            socket.onerror = () => {
+                errorEl.textContent = 'Could not connect to the server.';
+                errorEl.style.display = 'block';
+                socket.close();
+            };
+        }
+
+        render({ state: "INITIALIZING", current_traffic: 0, hottestLink: { urlCode: 'N/A', clicks: 0 }, cpuUsage: '0%', memoryUsage: '0 MB' });
+        connect();
+    </script>
+</body>
+</html>
