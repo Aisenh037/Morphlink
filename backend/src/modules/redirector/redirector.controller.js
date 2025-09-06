@@ -1,32 +1,47 @@
-const { URLModel } = require('../../shared/models/url.model'); // Corrected Path
-const axios = require('axios');
+const { URLModel } = require('../../shared/models/url.model');
+const { Queue } = require('bullmq');
+const Redis = require('redis');
 
-const trackClickAsync = (urlCode, req) => {
-    try {
-        const analyticsEndpoint = 'http://localhost:5000/api/analytics/track';
-        axios.post(analyticsEndpoint, {
-            urlCode,
-            userAgent: req.get('User-Agent'),
-            ipAddress: req.ip
-        });
-    } catch (error) {
-        console.error('Failed to track click asynchronously:', error.message);
+// --- Setup Connections ---
+const redisClient = Redis.createClient({
+    url: `redis://${process.env.REDIS_HOST || '127.0.0.1'}:${process.env.REDIS_PORT || 6379}`
+});
+redisClient.on('error', err => console.error('Redis Client Error', err));
+redisClient.connect();
+
+const analyticsQueue = new Queue('analyticsQueue', {
+    connection: {
+        host: process.env.REDIS_HOST || "127.0.0.1",
+        port: process.env.REDIS_PORT || 6379,
     }
-}
+});
 
+// --- High-Performance Redirect Logic ---
 exports.redirect = async (req, res) => {
+    const { code } = req.params;
     try {
-        const { code } = req.params;
+        // 1. Check the Redis Cache first for speed
+        const cachedUrl = await redisClient.get(`url:${code}`);
+        if (cachedUrl) {
+            // Add to analytics queue (fire-and-forget)
+            analyticsQueue.add('logClick', { urlCode: code, userAgent: req.get('User-Agent'), ipAddress: req.ip });
+            return res.redirect(cachedUrl);
+        }
+
+        // 2. If not in cache, get from MongoDB
         const url = await URLModel.findOne({ urlCode: code });
         if (url) {
-            trackClickAsync(code, req);
+            // 3. Save the result to the cache for next time (expires in 1 hour)
+            await redisClient.set(`url:${code}`, url.longUrl, { EX: 3600 });
+            
+            // Add to analytics queue
+            analyticsQueue.add('logClick', { urlCode: code, userAgent: req.get('User-Agent'), ipAddress: req.ip });
             return res.redirect(url.longUrl);
-        } else {
-            return res.status(404).json('No URL Found');
         }
-    }
-    catch (err) {
-        console.error(err);
-        res.status(500).json('Server Error');
+
+        return res.status(404).send('URL not found');
+    } catch (err) {
+        console.error("Redirect Error:", err);
+        return res.status(500).send('Server Error');
     }
 };

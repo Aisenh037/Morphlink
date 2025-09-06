@@ -6,6 +6,7 @@ import Register from './pages/Register.jsx';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Analytics from './pages/Analytics.jsx';
+import AutopilotDashboard from './pages/AutopilotDashboard';
 import PrivateRoute from './components/PrivateRoute.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 
@@ -22,6 +23,11 @@ function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
             <Route path="/analytics/:urlCode" element={<PrivateRoute><Analytics /></PrivateRoute>} />
+            <Route path="/autopilot" element={
+                <PrivateRoute>
+                    <AutopilotDashboard />
+                </PrivateRoute>
+            } />
             <Route path="/" element={<Login />} />
           </Routes>
         </main>

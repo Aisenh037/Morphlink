@@ -48,3 +48,28 @@ exports.getLinks = async (req, res) => {
         res.status(500).send('Server Error');
     }
 };
+
+// PUT /api/links/:id
+exports.updateLink = async (req, res) => {
+    const { longUrl } = req.body;
+    try {
+        let link = await URLModel.findById(req.params.id);
+        if (!link) return res.status(404).json({ msg: 'Link not found' });
+
+        // Ensure user owns the link
+        if (link.user.toString() !== req.user.id) {
+            return res.status(401).json({ msg: 'Not authorized' });
+        }
+        
+        // Update the longUrl and save
+        link.longUrl = longUrl;
+        await link.save();
+
+        // Bonus: Clear the Redis cache for this link if you are using it
+        // await redisClient.del(`url:${link.urlCode}`);
+
+        res.json(link);
+    } catch (err) {
+        res.status(500).send('Server Error');
+    }
+};

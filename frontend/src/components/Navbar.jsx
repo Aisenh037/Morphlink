@@ -22,6 +22,8 @@ const Navbar = () => {
             <div className="navbar-links">
                 {isAuthenticated ? (
                     <>
+                        {/* The Autopilot link now correctly appears only for logged-in users */}
+                        <Link to="/autopilot">Autopilot</Link>
                         <span>{user?.email}</span>
                         <button onClick={onLogout} className="logout-button" title="Logout">
                             <FaSignOutAlt />

@@ -1,0 +1,61 @@
+# Docker Compose Version
+version: '3.8'
+
+# Define all the services (containers) for the application
+services:
+  # ---------------------------------------------------
+  # Main Backend Service (The Mothership with Autopilot)
+  # ---------------------------------------------------
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    ports:
+      - "5000:5000" # Exposes the backend API to your machine
+    volumes:
+      - ./backend:/app # Syncs your local code into the container for hot-reloading
+    env_file:
+      - ./backend/.env # Loads environment variables from a .env file for security
+    depends_on:
+      - mongodb
+      - redis
+    restart: unless-stopped # Automatically restarts the service if it crashes
+
+  # ---------------------------------------------------
+  # Frontend React Service (Vite)
+  # ---------------------------------------------------
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend # You will need to create this file
+    ports:
+      - "5173:5173" # Exposes the Vite dev server to your machine
+    volumes:
+      - ./frontend:/app # Syncs your local code for hot-reloading
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # ---------------------------------------------------
+  # MongoDB Database Service
+  # ---------------------------------------------------
+  mongodb:
+    image: mongo:latest
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db # Persists database data even if the container is removed
+    restart: unless-stopped
+
+  # ---------------------------------------------------
+  # Redis Caching Service
+  # ---------------------------------------------------
+  redis:
+    image: redis:latest
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+# Named volume for persisting MongoDB data
+volumes:
+  mongo-data:
